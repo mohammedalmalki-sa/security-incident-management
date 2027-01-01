@@ -48,3 +48,13 @@ This is a **single-analyst, localhost-only educational system**, not a deployed 
 ## Testing
 
 JUnit tests exercise persistence, case transitions, audit atomicity, prepared statements, output escaping, and validation. GitHub Actions runs Maven tests when changes are pushed.
+
+## HTTP validation
+
+The application rejects duplicate/empty form parameters, requires the exact supported media type (optional parameters allowed), and returns no-store headers for redirects. The HTTP integration tests use an ephemeral loopback port and a temporary SQLite database, and cover invalid CSRF tokens, wrong content type, duplicate parameters, oversized input, successful case creation, escaped output, disallowed transitions and audit entries.
+
+Run `mvn test` to reproduce the store and HTTP suites. Do not expose the local service publicly; the shared per-process CSRF token does not provide multi-user authentication.
+
+**Practice task:** open a synthetic case, preserve the alert reference and evidence digest, distinguish the observed signal from assumptions, and document the decision in an investigation report.
+
+Initial implementation and this refresh are AI-assisted. Independent student review and demonstration remain learning milestones.

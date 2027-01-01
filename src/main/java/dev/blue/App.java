@@ -39,7 +39,12 @@ public final class App {
     private static Map<String,String> form(String raw){
         Map<String,String> values=new HashMap<>();
         if(raw==null||raw.isEmpty())return values;
-        for(String kv:raw.split("&")){String[] p=kv.split("=",2);values.put(URLDecoder.decode(p[0],StandardCharsets.UTF_8),p.length==2?URLDecoder.decode(p[1],StandardCharsets.UTF_8):"");}
+        for(String kv:raw.split("&",-1)){
+            String[] p=kv.split("=",2);
+            String key=URLDecoder.decode(p[0],StandardCharsets.UTF_8);
+            if(key.isEmpty()||values.containsKey(key))throw new IllegalArgumentException("Duplicate or empty form parameter");
+            values.put(key,p.length==2?URLDecoder.decode(p[1],StandardCharsets.UTF_8):"");
+        }
         return values;
     }
     private static String options(Enum<?>[] values){StringBuilder b=new StringBuilder();for(Enum<?> v:values)b.append("<option>").append(v.name()).append("</option>");return b.toString();}
@@ -65,6 +70,8 @@ public final class App {
         byte[] bytes=body.getBytes(StandardCharsets.UTF_8);ex.sendResponseHeaders(status,bytes.length);try(OutputStream out=ex.getResponseBody()){out.write(bytes);}
     }
     private static void redirect(HttpExchange ex,String path)throws IOException{
+        ex.getResponseHeaders().set("Cache-Control","no-store");
+        ex.getResponseHeaders().set("X-Content-Type-Options","nosniff");
         ex.getResponseHeaders().set("Location",path);ex.sendResponseHeaders(303,-1);ex.close();
     }
     private void handle(HttpExchange ex)throws IOException{
@@ -79,7 +86,7 @@ public final class App {
             }
             if(!"POST".equals(ex.getRequestMethod())){respond(ex,405,"Method not allowed");return;}
             String type=ex.getRequestHeaders().getFirst("Content-Type");
-            if(type==null||!type.startsWith("application/x-www-form-urlencoded")){respond(ex,415,"Unsupported content type");return;}
+            if(type==null||!type.split(";",2)[0].strip().equalsIgnoreCase("application/x-www-form-urlencoded")){respond(ex,415,"Unsupported content type");return;}
             byte[] body=ex.getRequestBody().readNBytes(16385);
             if(body.length>16384){respond(ex,413,"Request too large");return;}
             Map<String,String> f=form(new String(body,StandardCharsets.UTF_8));
@@ -96,12 +103,18 @@ public final class App {
         catch(SQLException e){System.err.println("Database operation failed: "+e.getClass().getSimpleName());respond(ex,500,"Database operation failed.");}
         finally{ex.close();}
     }
+    // Port zero is reserved for test harnesses; production CLI requires a named port.
+    static HttpServer bind(Store store,int port)throws IOException{
+        HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",port),16);
+        App app=new App(store,server.getAddress().getPort());
+        server.createContext("/",app::handle);
+        return server;
+    }
     public static void main(String[] args)throws Exception{
         Path path=Path.of(args.length>0?args[0]:"incidents.db");int port=args.length>1?Integer.parseInt(args[1]):8080;
         if(port<1024||port>65535)throw new IllegalArgumentException("Use a port between 1024 and 65535");
-        App app=new App(new Store(path),port);
-        HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",port),16);
-        server.createContext("/",app::handle);server.setExecutor(Executors.newFixedThreadPool(4));server.start();
+        HttpServer server=bind(new Store(path),port);
+        server.setExecutor(Executors.newFixedThreadPool(4));server.start();
         Runtime.getRuntime().addShutdownHook(new Thread(()->server.stop(1)));
         System.out.println("Open http://127.0.0.1:"+port+" (local-only)");
     }
